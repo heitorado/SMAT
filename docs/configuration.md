@@ -21,7 +21,7 @@ This property contains a path to the JSON file which contains input scenarios fo
 The following properties are related to the Test Suites Generation step.
 
 ### test_suite_generators
-This property consists of an array with the name of the Generators which will be used in SMAT during Test Suite Generation step. If not set, all the implemented generators will be used. Valid values are: `randoop`, `randoop-modified`, `evosuite`, `evosuite-differential` and `project`.
+This property consists of an array with the name of the Generators which will be used in SMAT during Test Suite Generation step. If not set, all the implemented generators will be used. Valid values are: `randoop`, `randoop-modified`, `evosuite`, `evosuite-differential`, `ollama`, `opencode` and `project`.
 
 ### test_suite_generation_search_time_available
 This property is only used if deterministic test suite generation is disabled. It allows to customize the time **in seconds** provided for each generator during Test Suite Generation. Default value is 300 seconds.
@@ -34,6 +34,18 @@ If set to true, SMAT will use deterministic versions of its generators, i.e., th
 
 ### test_suite_generation_seed
 When `generate_deterministic_test_suites` is set to true, the user customizes the seed that is provided for the invoked test generation tools. Default value is `42`.
+
+### opencode_params
+This property configures the `opencode` test suite generator, which delegates test generation to the [OpenCode](https://opencode.ai) coding agent. For each scenario, SMAT scaffolds a blank Maven project (outside of the SMAT repository) containing the scenario jar, JUnit/Hamcrest jars and the scenario source files, and invokes `opencode run` on it with the configured prompt. The agent iterates on test generation and fixes compilation errors with `mvn test` before the resulting test suite is returned to SMAT. The agent is sandboxed to the scaffold directory by a deny-first `opencode.json` (no reads/edits outside the project, no network access, curated shell allowlist) and runs with a private server (`--standalone`).
+
+- `model`: model passed to opencode via `--model` (format `provider/model`, e.g. `anthropic/claude-sonnet-4-5`). When empty, opencode's default model is used.
+- `agent`: agent passed to opencode via `--agent`. Default value is `build`.
+- `timeout_seconds`: maximum time (in seconds) for a single opencode run. Default value is `1800`.
+- `project_root`: base directory where the per-scenario scaffolds are created. Defaults to the system temporary directory (`<tmp>/smat_opencode`).
+- `use_standalone`: when `true` (default), opencode runs with `--standalone` so each SMAT run uses a private server and does not touch the user's shared opencode service.
+- `prompt_template_path`: path to the prompt template used for generation. Supports the placeholders `{project_dir}`, `{input_jar}`, `{branch}`, `{project_name}`, `{jar_type}`, `{targets_json}`, `{context_dir}` and `{test_dir}`. Defaults to the bundled template at `nimrod/test_suite_generation/generators/opencode_prompt_template.md`.
+
+Model credentials are configured in opencode itself (e.g. `opencode auth login`); SMAT only forwards the model name.
 
 ## Output Generation
 The following properties are related to the Output Generation step.
