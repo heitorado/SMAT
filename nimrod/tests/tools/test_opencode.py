@@ -75,17 +75,28 @@ class OpencodeGeneratorTestCase(TestCase):
             config = json.load(config_file)
 
         permissions = config["permissions"]
+        shell_rules = [rule for rule in permissions if rule["action"] == "shell"]
+
+        # Broad shell deny must come FIRST (last-match-wins) so the allowlist
+        # exceptions after it take effect and the shell tool stays available.
+        self.assertEqual({"action": "shell", "resource": "*", "effect": "deny"},
+                         shell_rules[0])
+        shell_allowed = [rule["resource"] for rule in shell_rules[1:]]
+        self.assertIn("mvn *", shell_allowed)
+        self.assertIn("javac *", shell_allowed)
+        self.assertIn("javap *", shell_allowed)
+        self.assertIn("java *", shell_allowed)
+        # File-reading commands must NOT be in the shell allowlist: their
+        # prefixes cannot be restricted to the scaffold (the sandboxed
+        # read/glob/grep tools are used for file inspection instead).
+        for reading_command in ("cat", "find", "grep", "head", "tail", "sed"):
+            self.assertNotIn(f"{reading_command} *", shell_allowed)
+
         self.assertIn(
             {"action": "external_directory", "resource": "*", "effect": "deny"},
             permissions)
         self.assertIn(
-            {"action": "shell", "resource": "*", "effect": "deny"},
-            permissions)
-        self.assertIn(
             {"action": "edit", "resource": "*", "effect": "allow"},
-            permissions)
-        self.assertIn(
-            {"action": "shell", "resource": "mvn *", "effect": "allow"},
             permissions)
         self.assertIn(
             {"action": "webfetch", "resource": "*", "effect": "deny"},

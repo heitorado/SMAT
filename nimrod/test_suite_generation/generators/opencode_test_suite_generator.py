@@ -15,10 +15,14 @@ from nimrod.tests.utils import get_config
 from nimrod.tools.bin import HAMCREST, JUNIT
 
 # Commands the agent is allowed to run inside the scaffold (see opencode.json).
+# NOTE: execution-only commands. File-reading commands (cat/find/grep/head/tail/
+# sed/diff...) are intentionally NOT listed: command-prefix patterns cannot see
+# file paths (e.g. "cat *" would also match "cat /etc/passwd"), so the agent
+# must use the read/glob/grep TOOLS to inspect files. Those tools are confined
+# to the scaffold by the "external_directory" deny rule.
 _ALLOWED_SHELL_COMMANDS = [
-    "mvn", "javac", "javap", "java",
-    "ls", "cat", "find", "grep", "diff",
-    "mkdir", "rm", "cp", "mv",
+    "mvn", "javac", "javap", "java", "jar",
+    "ls", "mkdir", "rm", "cp", "mv", "touch", "echo",
     "git",
 ]
 
@@ -273,17 +277,32 @@ class OpencodeTestSuiteGenerator(TestSuiteGenerator):
 
     def _write_opencode_config(self, project_dir: str) -> None:
         """Writes a deny-first opencode.json that confines the agent to the
-        scaffold directory: no reads/edits outside the project, no network
-        access, no subagents/skills/questions, and a curated shell allowlist."""
+        scaffold directory.
+
+        Rules use last-match-wins semantics, so broad deny rules MUST come
+        before the narrower allow rules:
+          - 'external_directory * deny' blocks the read/edit/write tools (and
+            inferred shell paths) outside the scaffold;
+          - 'shell * deny' + an execution-only allowlist after it: the agent
+            can run the build (mvn, javac, java, ...) but any other command is
+            hard-denied (file inspection must go through the sandboxed
+            read/glob/grep tools);
+          - network tools, skills, subagents, questions and code mode are denied.
+
+        Important: the shell catch-all must come FIRST, otherwise it would
+        match after the allowlist (last match wins) and either deny every
+        command or make opencode drop the shell tool altogether.
+        """
         permissions: List[Dict[str, str]] = [
             {"action": "external_directory", "resource": "*", "effect": "deny"},
             {"action": "edit", "resource": "*", "effect": "allow"},
             {"action": "read", "resource": "*", "effect": "allow"},
+            # Shell: broad deny first, execution-only exceptions after it.
+            {"action": "shell", "resource": "*", "effect": "deny"},
         ]
         for command in _ALLOWED_SHELL_COMMANDS:
             permissions.append({"action": "shell", "resource": f"{command} *", "effect": "allow"})
         permissions += [
-            {"action": "shell", "resource": "*", "effect": "deny"},
             {"action": "webfetch", "resource": "*", "effect": "deny"},
             {"action": "websearch", "resource": "*", "effect": "deny"},
             {"action": "skill", "resource": "*", "effect": "deny"},
@@ -322,6 +341,11 @@ library provided as `libs/scenario.jar` (scenario branch: {branch}).
 ## Verify your work
 - Compile and run the tests with: `mvn test`
 - Iterate until `mvn test` succeeds and all tests pass.
+
+## Tool usage
+- The shell is reserved for build commands (`mvn`, `javac`, `javap`, `java`,
+  `jar`, `ls`, `git`, ...). Use the `read`, `glob` and `grep` tools to inspect
+  files instead of `cat`/`find`/`grep` shell commands.
 """
         with open(os.path.join(project_dir, "AGENTS.md"), "w") as file:
             file.write(agents_md)
@@ -487,7 +511,10 @@ library provided as `libs/scenario.jar` (scenario branch: {branch}).
         compiled_dir = os.path.join(project_dir, "target", "test-classes")
         classes_dir = os.path.join(test_suite_path, "classes")
         if not os.path.isdir(compiled_dir):
-            logging.info("No maven-compiled test classes found at %s; relying on javac compilation", compiled_dir)
+            logging.warning(
+                "No maven-compiled test classes found at %s. The agent did not "
+                "finish with a successful `mvn test`; falling back to javac-only "
+                "compilation, which may fail for unverified tests.", compiled_dir)
             return
 
         copied = 0

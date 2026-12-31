@@ -45,6 +45,14 @@ This property configures the `opencode` test suite generator, which delegates te
 - `use_standalone`: when `true` (default), opencode runs with `--standalone` so each SMAT run uses a private server and does not touch the user's shared opencode service.
 - `prompt_template_path`: path to the prompt template used for generation. Supports the placeholders `{project_dir}`, `{input_jar}`, `{branch}`, `{project_name}`, `{jar_type}`, `{targets_json}`, `{context_dir}` and `{test_dir}`. Defaults to the bundled template at `nimrod/test_suite_generation/generators/opencode_prompt_template.md`.
 
+The agent runs inside a sandboxed scaffold with a deny-first `opencode.json`:
+
+- `external_directory: * deny` blocks the `read`/`edit`/`write` tools outside the scaffold;
+- `shell: * deny` followed by an execution-only allowlist (`mvn`, `javac`, `javap`, `java`, `jar`, `ls`, `git`, ...) lets the agent build and run the tests while hard-denying other commands — file inspection must go through the sandboxed `read`/`glob`/`grep` tools;
+- network tools (`webfetch`/`websearch`), skills, subagents, questions and code mode are denied.
+
+Residual risk: allowlisted commands themselves run with the host user's authority (e.g. `mvn` may write `~/.m2` or download plugins; `cp`/`rm`/`ls` with explicit outside paths are not reliably caught by the shell scanner). If stronger isolation is required, run SMAT inside a container with only the dataset and output directories mounted.
+
 Model credentials are configured in opencode itself (e.g. `opencode auth login`); SMAT only forwards the model name.
 
 ## Output Generation
