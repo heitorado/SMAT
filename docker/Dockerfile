@@ -40,5 +40,13 @@ COPY --chown=appuser:appuser requirements.txt .
 RUN python3 -m pip install --no-cache-dir --upgrade pip && \
     python3 -m pip install --no-cache-dir -r requirements.txt ruff mypy pytest
 
+# 5. Install OpenCode (coding agent used by the OPENCODE test suite generator)
+#    and pre-download the Maven plugins used by the generated test scaffolds.
+COPY --chown=appuser:appuser docker/mvn-warmup/pom.xml /tmp/mvn-warmup/pom.xml
+RUN su - appuser -c 'curl -fsSL https://opencode.ai/install | bash' && \
+    su - appuser -c 'cd /tmp/mvn-warmup && mvn -q test' && \
+    rm -rf /tmp/mvn-warmup
+ENV PATH="/home/appuser/.opencode/bin:$PATH"
+
 USER appuser
 CMD ["/bin/bash", "-i"]
